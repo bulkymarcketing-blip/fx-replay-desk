@@ -38,6 +38,27 @@
   --shadow:0 12px 34px rgba(0,0,0,.55);
   color-scheme:dark;
 }
+/* Dark / light picked in the app (top-bar button or Settings). These beat both the device setting and a host theme. */
+html:root[data-fx="light"]{
+  --bg:#e8ecf1; --panel:#ffffff; --panel2:#f3f5f8; --line:#d5dbe4; --fg:#16202c; --muted:#5b6778; --faint:#8a95a6;
+  --accent:#a86400; --accent-fg:#ffffff; --accent-soft:rgba(168,100,0,.11);
+  --up:#0c8f6b; --down:#cf3b33; --up-soft:rgba(12,143,107,.10); --down-soft:rgba(207,59,51,.10);
+  --chart:#ffffff; --grid:#edf0f4; --axis:#5b6778; --cross:#7a8596; --ink:#2360c4;
+  --ses-asia:rgba(110,120,140,.055); --ses-ldn:rgba(35,96,196,.06); --ses-ny:rgba(168,100,0,.07);
+  --ema1:#2360c4; --ema2:#a86400; --ema3:#7b3fb6; --bb:#7d8aa0;
+  --shadow:0 10px 30px rgba(18,28,44,.16);
+  color-scheme:light;
+}
+html:root[data-fx="dark"]{
+  --bg:#0b0f15; --panel:#121820; --panel2:#171f29; --line:#222c39; --fg:#dce3ec; --muted:#8a96a8; --faint:#5d697b;
+  --accent:#f0ad3a; --accent-fg:#1b1204; --accent-soft:rgba(240,173,58,.13);
+  --up:#2bbf8d; --down:#f1625b; --up-soft:rgba(43,191,141,.13); --down-soft:rgba(241,98,91,.13);
+  --chart:#0f151d; --grid:#18202a; --axis:#8a96a8; --cross:#6b788b; --ink:#5ea6ff;
+  --ses-asia:rgba(150,160,180,.04); --ses-ldn:rgba(94,166,255,.055); --ses-ny:rgba(240,173,58,.05);
+  --ema1:#5ea6ff; --ema2:#f0ad3a; --ema3:#b88cf2; --bb:#7f8ca2;
+  --shadow:0 12px 34px rgba(0,0,0,.55);
+  color-scheme:dark;
+}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font:13px/1.45 var(--font-ui);-webkit-font-smoothing:antialiased;overflow:hidden}
@@ -334,6 +355,7 @@ dialog h3{margin:0 0 6px;font-size:17px;font-weight:600}
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>New session
       </button>
     </div>
+    <button class="btn icon" id="themeBtn" title="Switch to light mode" aria-label="Switch to light mode"></button>
     <button class="btn icon" id="setBtn" title="Account and replay settings" aria-label="Settings">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5h7M12.5 4.5H14M2 11.5h1.5M7 11.5h7"/><circle cx="10.8" cy="4.5" r="1.7"/><circle cx="5.2" cy="11.5" r="1.7"/></svg>
     </button>
@@ -477,6 +499,7 @@ dialog h3{margin:0 0 6px;font-size:17px;font-weight:600}
     <label>Commission per lot, round turn (USD)<input id="sCom" type="number" min="0" step="0.5"></label>
     <label>Spreads<select id="sSpr"><option value="raw">Raw (tight)</option><option value="typical">Typical retail</option><option value="wide">Wide</option></select></label>
     <label>Show times in<select id="sTz"><option value="America/New_York">New York (TradingView forex default)</option><option value="utc">UTC</option><option value="Europe/London">London</option><option value="local">My computer’s time zone</option></select></label>
+    <label>Theme<select id="sTheme"><option value="auto">Match my device</option><option value="dark">Dark mode</option><option value="light">Light mode</option></select></label>
   </div>
   <label class="chk"><input type="checkbox" id="sPause"> Pause the replay when an order fills or a stop or target is hit</label>
   <label class="chk"><input type="checkbox" id="sAsk"> Show the ask price line</label>
@@ -564,12 +587,14 @@ function deepMerge(a, b) {
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 const lsGet = k => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+// apply the saved dark / light choice before the first paint (the account copy is applied again at boot)
+{ const t = lsGet('fxrd.theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-fx', t); }
 
 /* ---------- state ---------- */
 function defaultState() {
   return {
     v: 1,
-    settings: { startBalance: 10000, leverage: 100, commission: 0, spread: 'typical', tz: 'America/New_York', tzV: 1, pauseOnFill: true, askLine: true, speed: 2 },
+    settings: { startBalance: 10000, leverage: 100, commission: 0, spread: 'typical', tz: 'America/New_York', tzV: 1, pauseOnFill: true, askLine: true, speed: 2, theme: 'auto' },
     ind: { e1: { on: true, p: 20 }, e2: { on: true, p: 50 }, e3: { on: false, p: 200 }, bb: false, pd: true, ses: true, lower: 'none' },
     ui: { pair: 'EURUSD', tf: 'M15', grp: {}, magnet: false, stay: false, dLock: false, dHide: false, dockMin: false, sideMin: false },
     acct: { balance: 10000, startBalance: 10000 },
@@ -997,6 +1022,25 @@ function readColors() {
   for (const k of ['chart', 'grid', 'axis', 'cross', 'fg', 'muted', 'faint', 'line', 'up', 'down', 'accent', 'accent-fg', 'ink', 'panel', 'panel2', 'ses-asia', 'ses-ldn', 'ses-ny', 'ema1', 'ema2', 'ema3', 'bb'])
     COL[k] = cs.getPropertyValue('--' + k).trim();
   dirty = true;
+  syncThemeBtn();
+}
+/* dark / light mode: 'auto' follows the device (or the host page), 'dark' and 'light' force it */
+const SUN_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>';
+const MOON_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>';
+const isDarkNow = () => /dark/.test(getComputedStyle(document.documentElement).colorScheme);
+function applyTheme(t) {
+  if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-fx', t);
+  else document.documentElement.removeAttribute('data-fx');
+  lsSet('fxrd.theme', t);
+  readColors();
+}
+function syncThemeBtn() {
+  const b = $('#themeBtn'); if (!b) return;
+  const dark = isDarkNow(), label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  if (b.dataset.dark !== String(dark)) { b.dataset.dark = String(dark); b.innerHTML = dark ? SUN_SVG : MOON_SVG; b.title = label; b.setAttribute('aria-label', label); }
+  // phone browser bar colour (the standalone site sets these)
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), forced = document.documentElement.hasAttribute('data-fx');
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) { if (m.dataset.orig === undefined) m.dataset.orig = m.content; m.content = forced ? bg : m.dataset.orig; }
 }
 function resize() {
   const r = cv.parentElement.getBoundingClientRect();
@@ -2839,13 +2883,15 @@ function wire() {
   // settings
   const dlg = $('#setDlg');
   $('#setBtn').addEventListener('click', () => {
-    const S = ST.settings; $('#sBal').value = ST.acct.startBalance; $('#sLev').value = S.leverage; $('#sCom').value = S.commission; $('#sSpr').value = S.spread; $('#sTz').value = S.tz; $('#sPause').checked = S.pauseOnFill; $('#sAsk').checked = S.askLine;
+    const S = ST.settings; $('#sBal').value = ST.acct.startBalance; $('#sLev').value = S.leverage; $('#sCom').value = S.commission; $('#sSpr').value = S.spread; $('#sTz').value = S.tz; $('#sTheme').value = S.theme || 'auto'; $('#sPause').checked = S.pauseOnFill; $('#sAsk').checked = S.askLine;
     $('#resetConfirm').hidden = true; $('#resetInfo').textContent = `Clears ${TR.length} journal trade${TR.length === 1 ? '' : 's'} and restores the starting balance.`;
     pause(); dlg.showModal();
   });
   $('#setCancel').addEventListener('click', () => dlg.close());
+  $('#themeBtn').addEventListener('click', () => { ST.settings.theme = isDarkNow() ? 'light' : 'dark'; applyTheme(ST.settings.theme); Store.markDirty(); });
   $('#setSave').addEventListener('click', () => {
-    const S = ST.settings; S.leverage = parseInt($('#sLev').value, 10); S.commission = Math.max(0, parseFloat($('#sCom').value) || 0); S.spread = $('#sSpr').value; S.tz = $('#sTz').value; S.pauseOnFill = $('#sPause').checked; S.askLine = $('#sAsk').checked;
+    const S = ST.settings; S.leverage = parseInt($('#sLev').value, 10); S.commission = Math.max(0, parseFloat($('#sCom').value) || 0); S.spread = $('#sSpr').value; S.tz = $('#sTz').value; S.theme = $('#sTheme').value; S.pauseOnFill = $('#sPause').checked; S.askLine = $('#sAsk').checked;
+    applyTheme(S.theme);
     const nb = Math.max(100, parseFloat($('#sBal').value) || 10000); const changed = nb !== ST.acct.startBalance;
     dlg.close(); Store.markDirty(); dirty = uiDirty = true;
     toast(changed ? 'Settings saved. The new starting balance applies when you reset the account.' : 'Settings saved.');
@@ -3012,6 +3058,8 @@ async function boot() {
   ST = deepMerge(defaultState(), saved.state && saved.state.v === 1 ? saved.state : {});
   if (saved.state && !(saved.state.settings && saved.state.settings.tzV) && ST.settings.tz === 'local') { ST.settings.tz = 'America/New_York'; toast('Times now show in New York time, matching TradingView forex charts. Change it in Settings.'); }
   ST.settings.tzV = 1;
+  if (!['auto', 'dark', 'light'].includes(ST.settings.theme)) ST.settings.theme = 'auto';
+  applyTheme(ST.settings.theme);
   if (!Array.isArray(ST.positions)) ST.positions = []; if (!Array.isArray(ST.orders)) ST.orders = [];
   ST.positions = ST.positions.filter(p => PM[p.s]); ST.orders = ST.orders.filter(o => PM[o.s]);
   if (!PM[ST.ui.pair]) ST.ui.pair = 'EURUSD'; if (!TFS[ST.ui.tf]) ST.ui.tf = 'M15';
